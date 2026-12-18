@@ -1,0 +1,3 @@
+# Ensure frontend markup and styles are included in GitHub language statistics
+*.html linguist-language=HTML linguist-detectable=true
+*.css linguist-language=CSS linguist-detectable=true
