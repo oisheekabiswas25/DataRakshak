@@ -14,7 +14,6 @@ import {
   Activity,
   LockKeyhole,
   Upload,
-  Download,
   Send,
   CheckCircle2,
   AlertCircle,
@@ -54,7 +53,7 @@ function App() {
 
   const [document, setDocument] = useState(null)
   const [documentId, setDocumentId] = useState('')
-  const [downloadingDocument, setDownloadingDocument] = useState(false)
+
   const [query, setQuery] = useState('')
   const [topK, setTopK] = useState(3)
   const [ragResult, setRagResult] = useState(null)
@@ -161,71 +160,7 @@ function App() {
     }
   }
 
-
-const downloadRedactedDocument = async () => {
-  if (!documentId) {
-    return setError('Protect a document first.')
-  }
-
-  setDownloadingDocument(true)
-  setError('')
-
-  try {
-    const response = await axios.get(
-      `${API}/api/v1/rag/documents/${encodeURIComponent(documentId)}/download`,
-      { responseType: 'blob' }
-    )
-
-    const blob = new Blob([response.data], {
-      type: response.headers['content-type'] || 'application/pdf'
-    })
-
-    const url = window.URL.createObjectURL(blob)
-
-    const disposition =
-      response.headers['content-disposition'] || ''
-
-    const match = disposition.match(/filename="?([^";]+)"?/i)
-
-    const filename =
-      match?.[1] || `${documentId}_redacted.pdf`
-
-    const link = window.document.createElement('a')
-    link.href = url
-    link.download = filename
-
-    window.document.body.appendChild(link)
-    link.click()
-    link.remove()
-
-    window.URL.revokeObjectURL(url)
-
-  } catch (err) {
-    let message = 'Could not download the redacted document.'
-
-    if (err.response?.data instanceof Blob) {
-      try {
-        const body = JSON.parse(
-          await err.response.data.text()
-        )
-        message = body.detail || message
-      } catch {
-        // Use the default error message.
-      }
-    } else {
-      message = err.response?.data?.detail ||
-        err.message ||
-        message
-    }
-
-    setError(message)
-
-  } finally {
-    setDownloadingDocument(false)
-  }
-}
-
-
+  
 const searchDocuments = async () => {
   if (!query.trim()) return setError('Enter a question first.')
 
@@ -578,31 +513,7 @@ const searchDocuments = async () => {
                     Protect Document <ShieldCheck size={17} />
                   </button>
                 </div>
-                
-{documentId && (
-  <div className="document-download-area">
-
-    <p className="success-line">
-      <CheckCircle2 size={16} />
-      Latest document ID: {documentId}
-    </p>
-
-    <button
-      className="primary-button"
-      type="button"
-      disabled={downloadingDocument}
-      onClick={downloadRedactedDocument}
-    >
-      <Download size={17} />
-
-      {downloadingDocument
-        ? 'Downloading PDF...'
-        : 'Download Redacted PDF'}
-    </button>
-
-  </div>
-)}
-
+                {documentId && <p className="success-line"><CheckCircle2 size={16} /> Latest document ID: {documentId}</p>}
               </div>
             </>
           )}

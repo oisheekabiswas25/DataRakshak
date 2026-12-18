@@ -1,11 +1,4 @@
-import re
-from io import BytesIO
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import SimpleDocTemplate, Preformatted, Paragraph, Spacer
-from reportlab.lib.units import mm
+
 from typing import Literal
 
 from fastapi import (
@@ -33,30 +26,6 @@ app = FastAPI(
     title="DataRakshak API",
     description="Indian PII-aware Privacy Firewall for LLM and RAG applications",
     version="1.0.0"
-)
-
-from fastapi.middleware.cors import CORSMiddleware
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
 )
 
 # ---------------- CORS ----------------
@@ -420,95 +389,6 @@ def run_prompt_injection_evaluation(
             status_code=500,
             detail="Prompt injection evaluation failed."
         )
-
-# ---------------- REDACTED PDF DOWNLOAD ----------------
-
-@app.get("/api/v1/rag/documents/{document_id}/download")
-def download_redacted_document(
-    document_id: str,
-    user: dict = Depends(get_current_user)
-):
-    try:
-        # Retrieve only the protected chunks from ChromaDB
-        stored = rag_service.collection.get(
-            where={"document_id": document_id},
-            include=["documents", "metadatas"]
-        )
-
-        documents = stored.get("documents") or []
-        metadatas = stored.get("metadatas") or []
-
-        if not documents:
-            raise HTTPException(
-                status_code=404,
-                detail="Protected document not found."
-            )
-
-        # Restore original chunk order
-        ordered_chunks = sorted(
-            zip(documents, metadatas),
-            key=lambda item: item[1].get("chunk_index", 0)
-        )
-
-        redacted_text = "\n\n".join(
-            chunk for chunk, metadata in ordered_chunks
-        )
-
-        # Generate PDF in memory
-        buffer = BytesIO()
-
-        pdf = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            rightMargin=20 * mm,
-            leftMargin=20 * mm,
-            topMargin=20 * mm,
-            bottomMargin=20 * mm
-        )
-
-        styles = getSampleStyleSheet()
-
-        story = [
-            Paragraph("DataRakshak - Protected Document", styles["Title"]),
-            Spacer(1, 12),
-            Paragraph(
-                "This document contains privacy-protected content.",
-                styles["Normal"]
-            ),
-            Spacer(1, 16),
-            Preformatted(
-                redacted_text,
-                styles["Code"]
-            )
-        ]
-
-        pdf.build(story)
-        buffer.seek(0)
-
-        safe_name = re.sub(
-            r"[^a-zA-Z0-9_-]",
-            "_",
-            document_id
-        )
-
-        return StreamingResponse(
-            buffer,
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition":
-                    f'attachment; filename="{safe_name}_redacted.pdf"'
-            }
-        )
-
-    except HTTPException:
-        raise
-
-    except Exception:
-        raise HTTPException(
-            status_code=500,
-            detail="Could not generate the protected PDF."
-        )
-
 
 
 # ---------------- RUN SERVER ----------------

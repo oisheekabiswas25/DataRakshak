@@ -1,4 +1,13 @@
 
+"""
+Day 1 detector for synthetic/test text.
+
+Important:
+- Detects patterns, not real-world identity validity.
+- Does not contact UIDAI or verify ownership/authenticity.
+- Use synthetic test values only.
+"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -13,33 +22,46 @@ from presidio_anonymizer import AnonymizerEngine
 from presidio_anonymizer.entities import OperatorConfig
 
 
+# Technical terms that should not be detected as PERSON.
 TECHNICAL_ALLOWLIST = [
-    "DataRakshak", "RAG", "LLM", "AI", "ML", "API",
-    "ChromaDB", "Presidio", "Ollama", "Python",
-    "TensorFlow", "PyTorch", "SQL", "React",
-    "FastAPI", "Docker", "Kubernetes",
+    "DataRakshak",
+    "RAG",
+    "LLM",
+    "AI",
+    "ML",
+    "API",
+    "ChromaDB",
+    "Presidio",
+    "Ollama",
+    "Python",
+    "TensorFlow",
+    "PyTorch",
+    "SQL",
+    "React",
+    "FastAPI",
+    "Docker",
+    "Kubernetes",
 ]
 
 
+# Indian PII recognizers
 CUSTOM_RECOGNIZERS = [
-
     PatternRecognizer(
         supported_entity="IN_AADHAAR",
-        name="Indian Aadhaar recognizer",
+        name="Indian Aadhaar format recognizer",
         patterns=[
             Pattern(
-                name="aadhaar_format",
-                
+                name="aadhaar_grouped_or_contiguous",
                 regex=r"\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b",
-                score=0.85,
+                score=0.75,
             )
         ],
-        context=["aadhaar", "addhar", "aadhar", "adhar", "uid", "identity"],
+        context=["aadhaar", "uid", "identity", "unique identification"],
     ),
 
     PatternRecognizer(
         supported_entity="IN_PAN",
-        name="Indian PAN recognizer",
+        name="Indian PAN format recognizer",
         patterns=[
             Pattern(
                 name="pan_format",
@@ -52,7 +74,7 @@ CUSTOM_RECOGNIZERS = [
 
     PatternRecognizer(
         supported_entity="IN_GSTIN",
-        name="Indian GSTIN recognizer",
+        name="Indian GSTIN format recognizer",
         patterns=[
             Pattern(
                 name="gstin_format",
@@ -64,32 +86,13 @@ CUSTOM_RECOGNIZERS = [
     ),
 
     PatternRecognizer(
-        supported_entity="IN_BANK_ACCOUNT",
-        name="Indian bank account recognizer",
-        patterns=[
-            Pattern(
-                name="bank_account_format",
-                regex=r"\b\d(?:[ -]?\d){8,17}\b",
-                score=0.70,
-            )
-        ],
-        context=[
-            "bank account",
-            "account number",
-            "account no",
-            "bank a/c",
-            "a/c number",
-        ],
-    ),
-
-    PatternRecognizer(
         supported_entity="IN_DL",
         name="Indian Driving Licence recognizer",
         patterns=[
             Pattern(
                 name="indian_dl_format",
-                regex=r"(?<![A-Za-z0-9])(?-i:[A-Z]{2})[- ]?\d{2}[- ]?(?:\d{2}|\d{4})[- ]?\d{6,8}(?![A-Za-z0-9])",
-                score=0.85,
+                regex=r"\b[A-Z]{2}[- ]?\d{2}[- ]?\d{4}[- ]?\d{7}\b",
+                score=0.75,
             )
         ],
         context=[
@@ -103,7 +106,7 @@ CUSTOM_RECOGNIZERS = [
 
     PatternRecognizer(
         supported_entity="IN_PHONE",
-        name="Indian mobile recognizer",
+        name="Indian mobile number recognizer",
         patterns=[
             Pattern(
                 name="indian_mobile",
@@ -116,54 +119,8 @@ CUSTOM_RECOGNIZERS = [
 ]
 
 
-PROTECTED_ENTITIES = [
-    "IN_AADHAAR",
-    "IN_PAN",
-    "IN_GSTIN",
-    "IN_BANK_ACCOUNT",
-    "IN_DL",
-    "IN_PHONE",
-    "EMAIL_ADDRESS",
-]
-
-
-REDACTION_OPERATORS = {
-    "DEFAULT": OperatorConfig(
-        "replace",
-        {"new_value": "<REDACTED>"},
-    ),
-    "IN_AADHAAR": OperatorConfig(
-        "replace",
-        {"new_value": "<AADHAAR_REDACTED>"},
-    ),
-    "IN_PAN": OperatorConfig(
-        "replace",
-        {"new_value": "<PAN_REDACTED>"},
-    ),
-    "IN_GSTIN": OperatorConfig(
-        "replace",
-        {"new_value": "<GSTIN_REDACTED>"},
-    ),
-    "IN_BANK_ACCOUNT": OperatorConfig(
-        "replace",
-        {"new_value": "<BANK_ACCOUNT_REDACTED>"},
-    ),
-    "IN_DL": OperatorConfig(
-        "replace",
-        {"new_value": "<DRIVING_LICENSE_REDACTED>"},
-    ),
-    "IN_PHONE": OperatorConfig(
-        "replace",
-        {"new_value": "<PHONE_REDACTED>"},
-    ),
-    "EMAIL_ADDRESS": OperatorConfig(
-        "replace",
-        {"new_value": "<EMAIL_REDACTED>"},
-    ),
-}
-
-
 def build_analyzer() -> AnalyzerEngine:
+    """Create Presidio analyzer using the small English spaCy model."""
 
     nlp_configuration = {
         "nlp_engine_name": "spacy",
@@ -176,13 +133,41 @@ def build_analyzer() -> AnalyzerEngine:
         nlp_configuration=nlp_configuration
     )
 
+    nlp_engine = provider.create_engine()
+
     analyzer = AnalyzerEngine(
-        nlp_engine=provider.create_engine(),
+        nlp_engine=nlp_engine,
         supported_languages=["en"],
     )
 
+    # Register Indian PII recognizers.
     for recognizer in CUSTOM_RECOGNIZERS:
         analyzer.registry.add_recognizer(recognizer)
+
+    # Context-aware single-name detection.
+    single_name_recognizer = PatternRecognizer(
+        supported_entity="PERSON",
+        name="Context-aware single person name recognizer",
+        patterns=[
+            Pattern(
+                name="name_label",
+                regex=r"(?i)(?<=name: )[A-Z][a-z]{2,}",
+                score=0.70,
+            ),
+            Pattern(
+                name="full_name_label",
+                regex=r"(?i)(?<=full name: )[A-Z][a-z]{2,}",
+                score=0.70,
+            ),
+            Pattern(
+                name="employee_name_label",
+                regex=r"(?i)(?<=employee name: )[A-Z][a-z]{2,}",
+                score=0.70,
+            ),
+        ],
+    )
+
+    analyzer.registry.add_recognizer(single_name_recognizer)
 
     return analyzer
 
@@ -192,7 +177,6 @@ _ANONYMIZER = AnonymizerEngine()
 
 
 def get_analyzer() -> AnalyzerEngine:
-
     global _ANALYZER
 
     if _ANALYZER is None:
@@ -202,6 +186,7 @@ def get_analyzer() -> AnalyzerEngine:
 
 
 def analyze_text(text: str) -> list[dict[str, Any]]:
+    """Return detected entities with type, offsets and confidence score."""
 
     if not isinstance(text, str):
         raise TypeError("text must be a string")
@@ -209,60 +194,17 @@ def analyze_text(text: str) -> list[dict[str, Any]]:
     results = get_analyzer().analyze(
         text=text,
         language="en",
-        entities=PROTECTED_ENTITIES,
+        entities=[
+            "IN_AADHAAR",
+            "IN_PAN",
+            "IN_GSTIN",
+            "IN_PHONE",
+            "IN_DL",
+            "EMAIL_ADDRESS",
+            "PERSON",
+        ],
         allow_list=TECHNICAL_ALLOWLIST,
     )
-
-    # Prefer specific PII types over generic bank-account matches
-    priority = {
-    "IN_AADHAAR": 5,
-    "IN_PAN": 5,
-    "IN_GSTIN": 5,
-    "EMAIL_ADDRESS": 5,
-    "IN_DL": 4,
-    "IN_PHONE": 3,
-    "IN_BANK_ACCOUNT": 1,
-}
-
-    selected = {}
-
-    for item in results:
-
-        key = (item.start, item.end)
-        current = selected.get(key)
-
-        if (
-            current is None
-            or priority.get(item.entity_type, 0)
-            > priority.get(current.entity_type, 0)
-        ):
-            selected[key] = item
-
-    # Remove partial overlaps, keeping the higher-priority detection
-    ordered = sorted(
-        selected.values(),
-        key=lambda x: (
-            -priority.get(x.entity_type, 0),
-            x.start,
-            -(x.end - x.start),
-        ),
-    )
-
-    final_results = []
-    occupied = []
-
-    for item in ordered:
-
-        overlaps = any(
-            item.start < end and item.end > start
-            for start, end in occupied
-        )
-
-        if overlaps:
-            continue
-
-        final_results.append(item)
-        occupied.append((item.start, item.end))
 
     return [
         {
@@ -272,33 +214,67 @@ def analyze_text(text: str) -> list[dict[str, Any]]:
             "score": round(float(item.score), 3),
             "text": text[item.start:item.end],
         }
-        for item in sorted(final_results, key=lambda x: x.start)
+        for item in results
     ]
 
 
 def redact_text(text: str) -> str:
+    """Replace detected identifiers with entity-labelled placeholders."""
 
-    if not isinstance(text, str):
-        raise TypeError("text must be a string")
+    analyzer_results = get_analyzer().analyze(
+        text=text,
+        language="en",
+        entities=[
+            "IN_AADHAAR",
+            "IN_PAN",
+            "IN_GSTIN",
+            "IN_DL",
+            "IN_PHONE",
+            "EMAIL_ADDRESS",
+            "PERSON",
+        ],
+        allow_list=TECHNICAL_ALLOWLIST,
+    )
 
-    detections = analyze_text(text)
-
-    from presidio_analyzer import RecognizerResult
-
-    analyzer_results = [
-        RecognizerResult(
-            entity_type=item["entity_type"],
-            start=item["start"],
-            end=item["end"],
-            score=item["score"],
-        )
-        for item in detections
-    ]
+    operators = {
+        "DEFAULT": OperatorConfig(
+            "replace",
+            {"new_value": "<REDACTED>"},
+        ),
+        "IN_AADHAAR": OperatorConfig(
+            "replace",
+            {"new_value": "<AADHAAR_REDACTED>"},
+        ),
+        "IN_PAN": OperatorConfig(
+            "replace",
+            {"new_value": "<PAN_REDACTED>"},
+        ),
+        "IN_GSTIN": OperatorConfig(
+            "replace",
+            {"new_value": "<GSTIN_REDACTED>"},
+        ),
+        "IN_DL": OperatorConfig(
+            "replace",
+            {"new_value": "<DL_REDACTED>"},
+        ),
+        "IN_PHONE": OperatorConfig(
+            "replace",
+            {"new_value": "<PHONE_REDACTED>"},
+        ),
+        "EMAIL_ADDRESS": OperatorConfig(
+            "replace",
+            {"new_value": "<EMAIL_REDACTED>"},
+        ),
+        "PERSON": OperatorConfig(
+            "replace",
+            {"new_value": "<PERSON_REDACTED>"},
+        ),
+    }
 
     result = _ANONYMIZER.anonymize(
         text=text,
         analyzer_results=analyzer_results,
-        operators=REDACTION_OPERATORS,
+        operators=operators,
     )
 
     return result.text
@@ -306,21 +282,19 @@ def redact_text(text: str) -> str:
 
 if __name__ == "__main__":
 
-    sample = """
-    Name: Aanya Mehta
-    Aadhaar: 2345 6789 0123
-    PAN: ABCDE1234F
-    GSTIN: 22AAAAA0000A1Z5
-    Bank Account: 9900000000000050
-    Driving Licence: DL202010000050
-    Mobile: 9876543210
-    Email: demo@example.com
-    """
+    sample = (
+        "Synthetic test: Aadhaar 2345 6789 0123, "
+        "PAN ABCDE1234F, GSTIN 22AAAAA0000A1Z5, "
+        "mobile 9876543210, email demo@example.com. "
+        "Name: Rahul"
+    )
 
     print("DETECTIONS")
 
     for detection in analyze_text(sample):
         print(detection)
 
-    print("\nPROTECTED OUTPUT")
+    print("\nREDACTED")
     print(redact_text(sample))
+
+

@@ -13,4 +13,3 @@ chromadb
 PyJWT
 pwdlib[argon2]
 cryptography
-reportlab
